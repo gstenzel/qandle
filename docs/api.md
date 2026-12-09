@@ -43,6 +43,7 @@ blocks can own one or more `Weight` helpers, each exposing `raw` and `effective`
 | `Rot(phi, theta, omega, wires)` | RZ–RY–RZ rotation |
 | `H(wires)`, `X(wires)`, `Y(wires)`, `Z(wires)` | Fixed single-qubit gates |
 | `CNOT(wires)`, `CZ(wires)`, `SWAP(wires)` | Two-qubit gates on ordered wires |
+| `Toffoli(wires)`, `CCX(wires)` | Controlled-controlled X on `(control0, control1, target)` |
 | `Unitary(matrix, wires)` | Differentiable local matrix gate |
 | `operation(num_wires=...)` | Decorate a local matrix-valued function |
 | `decomposition(num_wires=...)` | Decorate a function returning existing operations |
@@ -52,6 +53,10 @@ blocks can own one or more `Weight` helpers, each exposing `raw` and `effective`
 Gate constructors do not own parameters. Operation objects carry physical matrices and
 wire metadata for the current evaluation. Do not retain parameter-derived operations
 across optimizer steps; construct them within a block's `operations` call.
+
+For example, `q.Toffoli(wires=(3, 0, 2))` flips wire 2 only when wires 3 and 0 are
+both one. The ordered wires need not be adjacent. `q.CCX` is an alias for the same
+gate; both use a local 8×8 matrix, including in larger registers.
 
 ## Observables and measurement
 

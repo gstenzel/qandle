@@ -131,6 +131,32 @@ def CNOT(wires) -> Operation:
     return _constant([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]], wires, "CNOT", 2)
 
 
+def Toffoli(wires) -> Operation:
+    """Controlled-controlled X; ``wires=(control0, control1, target)``.
+
+    The target flips only when both controls are one. This is a local 8x8
+    operation, independent of the enclosing register size and wire positions.
+    """
+    return _constant(
+        [
+            [1, 0, 0, 0, 0, 0, 0, 0],
+            [0, 1, 0, 0, 0, 0, 0, 0],
+            [0, 0, 1, 0, 0, 0, 0, 0],
+            [0, 0, 0, 1, 0, 0, 0, 0],
+            [0, 0, 0, 0, 1, 0, 0, 0],
+            [0, 0, 0, 0, 0, 1, 0, 0],
+            [0, 0, 0, 0, 0, 0, 0, 1],
+            [0, 0, 0, 0, 0, 0, 1, 0],
+        ],
+        wires,
+        "Toffoli",
+        3,
+    )
+
+
+CCX = Toffoli
+
+
 def CZ(wires) -> Operation:
     return _constant([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, -1]], wires, "CZ", 2)
 

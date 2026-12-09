@@ -15,6 +15,7 @@ from .blocks import (
 from .models import QNN, StronglyEntanglingLayer
 from .observables import Expectation, PauliX, PauliY, PauliZ, Probabilities, State
 from .operations import (
+    CCX,
     CNOT,
     CZ,
     RX,
@@ -24,6 +25,7 @@ from .operations import (
     H,
     Operation,
     Rot,
+    Toffoli,
     Unitary,
     X,
     Y,
@@ -39,6 +41,7 @@ from .remapping import Weight
 __version__ = "0.2.0"
 
 __all__ = [
+    "CCX",
     "CNOT",
     "CZ",
     "QNN",
@@ -65,6 +68,7 @@ __all__ = [
     "State",
     "StronglyEntangling",
     "StronglyEntanglingLayer",
+    "Toffoli",
     "Unitary",
     "Weight",
     "X",
