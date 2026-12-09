@@ -14,6 +14,7 @@ quickstart
 composition
 custom-operations
 weights-and-training
+benchmarking
 api
 migration
 ```

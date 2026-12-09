@@ -83,6 +83,7 @@ def custom(inputs, weights):
         q.RY(weights[1], wires=1),
     )
 
+
 model = q.QNN(circuit=custom, measurement=q.Expectation([q.PauliX(0), q.PauliZ(1)]))
 ```
 
@@ -101,7 +102,7 @@ already physical values and are never implicitly remapped.
 
 ```python
 ansatz = q.StronglyEntangling(n_qubits=3, depth=2)
-raw = ansatz.raw_weights           # registered nn.Parameter
+raw = ansatz.raw_weights  # registered nn.Parameter
 angles = ansatz.effective_weights  # differentiable pi * tanh(raw)
 
 unmapped = q.StronglyEntangling(n_qubits=3, depth=2, remapping=None)
@@ -152,6 +153,27 @@ python -m build
 The tests compare outputs and gradients against PennyLane on small circuits with at most
 four qubits, including the three user workflows, reuploading, remapping, and custom gates.
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the architecture and verification workflow.
+
+## Benchmarking
+
+Run Qandle and PennyLane independently across circuit sizes, batches, depths,
+devices, precision, reuploading, and eager/compiled execution:
+
+```bash
+python -m pip install -e '.[benchmark]'
+qandle-benchmark run \
+  --database benchmark-results/comparison.sqlite \
+  --qubits 4 8 12 --batch-sizes 1 32 --depths 1 4 \
+  --devices cpu cuda:0 --dtypes float64 \
+  --modes forward forward_backward --qandle-execution eager compiled
+```
+
+Every case runs in a fresh process with a timeout and host-memory budget. OOMs,
+crashes, and unsupported devices are recorded without discarding earlier results.
+SQLite stores raw samples, metadata, and retry history transactionally; interrupted
+runs can resume, and results export to CSV or JSONL. Add `--dry-run` to inspect a
+grid first. See the [benchmarking guide](docs/benchmarking.md) for memory limits,
+independent Python environments, precision differences, and result analysis.
 
 ## Documentation and citation
 

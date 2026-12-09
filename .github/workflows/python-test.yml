@@ -31,7 +31,7 @@ jobs:
           ruff check src tests examples docs/conf.py
           ruff format --check src tests examples docs/conf.py
       - name: Numerical and API checks
-        run: pytest --cov=qandle --cov-report=term-missing
+        run: pytest --cov=qandle --cov=qandle_benchmarks --cov-report=term-missing
       - name: Run user examples
         run: python examples/user_models.py
       - name: Build documentation

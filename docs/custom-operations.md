@@ -9,6 +9,7 @@ There is no ambient global gate queue.
 ```python
 import qandle as q
 
+
 @q.circuit(n_qubits=2, weights_shape=(2,))
 def custom(inputs, weights):
     return (
@@ -18,6 +19,7 @@ def custom(inputs, weights):
         q.CNOT(wires=(0, 1)),
         q.RY(weights[1], wires=1),
     )
+
 
 model = q.QNN(circuit=custom, measurement=q.Expectation([q.PauliX(0), q.PauliZ(1)]))
 ```
@@ -66,14 +68,14 @@ or custom gates whenever they represent trainable quantum weights.
 ```python
 import torch
 
+
 @q.operation(num_wires=1)
 def phase_shift(theta):
     phase = torch.exp(1j * theta)
     zero = torch.zeros_like(phase)
     one = torch.ones_like(phase)
     return torch.stack(
-        (torch.stack((one, zero), dim=-1),
-         torch.stack((zero, phase), dim=-1)),
+        (torch.stack((one, zero), dim=-1), torch.stack((zero, phase), dim=-1)),
         dim=-2,
     )
 ```
