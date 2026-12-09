@@ -1,3 +1,3 @@
-#!/bin/bash
-sphinx-apidoc --separate -a -o ./source ../qandle ../qandle/test
-sphinx-build -M html . build
+#!/bin/sh
+set -eu
+python -m sphinx -W --keep-going -b html docs docs/_build/html

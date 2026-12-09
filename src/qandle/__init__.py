@@ -1,37 +1,84 @@
-# ruff: noqa: F403 F401
+"""Qandle: composable, differentiable quantum layers for PyTorch."""
 
-from .qcircuit import *
-from .measurements import *
-from .embeddings import *
-from .ansaetze import *
-from .drawer import *
-from .splitter import *
-from . import config
-from .convolution import *
-from .errors import *
-from .operators import *
-from .utils import *
-from .qasm import *
+from . import functional, remapping
+from .blocks import (
+    AmplitudeEmbedding,
+    AngleEmbedding,
+    BasicEntangler,
+    Block,
+    Circuit,
+    DataReuploading,
+    Sequential,
+    StronglyEntangling,
+    circuit,
+)
+from .models import QNN, StronglyEntanglingLayer
+from .observables import Expectation, PauliX, PauliY, PauliZ, Probabilities, State
+from .operations import (
+    CCX,
+    CNOT,
+    CZ,
+    RX,
+    RY,
+    RZ,
+    SWAP,
+    H,
+    Operation,
+    Rot,
+    Toffoli,
+    Unitary,
+    X,
+    Y,
+    Z,
+    adjoint,
+    controlled,
+    decomposition,
+    operation,
+)
+from .program import Program
+from .remapping import Weight
 
+__version__ = "0.2.0"
 
-def __reimport():  # pragma: no cover
-    print("reimporting qandle")
-    import importlib
-    import sys
-
-    modules = {k: v for k, v in sys.modules.items()}
-    for module in modules:
-        if module.startswith("qandle"):
-            importlib.reload(sys.modules[module])
-
-    try:
-        # Patch snakeviz to not show in notebook (always open in new tab)
-        import snakeviz
-
-        snakeviz.ipymagic._check_ipynb = lambda: False
-    except ImportError:
-        pass
-
-
-def __count_parameters(model):
-    return sum(p.numel() for p in model.parameters() if p.requires_grad)
+__all__ = [
+    "CCX",
+    "CNOT",
+    "CZ",
+    "QNN",
+    "RX",
+    "RY",
+    "RZ",
+    "SWAP",
+    "AmplitudeEmbedding",
+    "AngleEmbedding",
+    "BasicEntangler",
+    "Block",
+    "Circuit",
+    "DataReuploading",
+    "Expectation",
+    "H",
+    "Operation",
+    "PauliX",
+    "PauliY",
+    "PauliZ",
+    "Probabilities",
+    "Program",
+    "Rot",
+    "Sequential",
+    "State",
+    "StronglyEntangling",
+    "StronglyEntanglingLayer",
+    "Toffoli",
+    "Unitary",
+    "Weight",
+    "X",
+    "Y",
+    "Z",
+    "adjoint",
+    "circuit",
+    "controlled",
+    "decomposition",
+    "functional",
+    "operation",
+    "remapping",
+]

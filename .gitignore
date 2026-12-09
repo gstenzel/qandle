@@ -5,6 +5,7 @@ sent
 *.pt
 *.dat
 trace.json
+benchmark-results/
 
 # Created by https://www.toptal.com/developers/gitignore/api/latex,linux,python,windows,jupyternotebooks,visualstudiocode,macos
 # Edit at https://www.toptal.com/developers/gitignore?templates=latex,linux,python,windows,jupyternotebooks,visualstudiocode,macos
