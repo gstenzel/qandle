@@ -1,2 +1,2 @@
-sphinx-apidoc --separate -a -o .\source ..\src\qandle ..\src\qandle\test
-make html
+@echo off
+python -m sphinx -W --keep-going -b html docs docs/_build/html
