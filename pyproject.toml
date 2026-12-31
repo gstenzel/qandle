@@ -1,7 +1,7 @@
 [project]
 name = "qandle"
-version = "0.2.0"
-description = "Composable, differentiable quantum layers for PyTorch."
+version = "1.0.0"
+description = "Fast, differentiable quantum circuits as PyTorch layers."
 authors = [
     { name = "Gerhard Stenzel", email = "gerhard.stenzel@ifi.lmu.de" }
 ]
@@ -11,7 +11,7 @@ requires-python = ">=3.12"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]

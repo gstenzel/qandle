@@ -4,8 +4,8 @@ QANDLE combines a convenient classical-to-classical layer with composable quantu
 and differentiable custom operations. All three interfaces use the same local gate
 execution and PyTorch parameter ownership.
 
-This documentation describes the breaking 0.2 API. The earlier global-matrix circuit
-builder and splitter are available in Git history.
+This documentation describes version 1.0, which has a new simulation core and is faster than
+ever. If you have models written for 0.x, start with the [migration guide](migration.md).
 
 ```{toctree}
 :maxdepth: 2
