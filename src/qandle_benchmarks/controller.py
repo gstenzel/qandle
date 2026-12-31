@@ -256,6 +256,24 @@ def _sample_process_tree(process, tracked, psutil):
     return total
 
 
+def _signal_process_group(group_id, sig, psutil):
+    try:
+        os.killpg(group_id, sig)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        # macOS can return EPERM for a group made up solely of orphaned
+        # zombies. Suppress it only after checking that no live group
+        # member remains; do not hide a genuine failure to kill a worker.
+        for process in psutil.process_iter(["pid", "status"]):
+            try:
+                same_group = os.getpgid(process.info["pid"]) == group_id
+            except ProcessLookupError:
+                continue
+            if same_group and process.info["status"] != psutil.STATUS_ZOMBIE:
+                raise
+
+
 def _stop_process_tree(child, tracked, psutil):
     """Stop workers and compiler descendants, including inherited stdout writers."""
     live = []
@@ -266,10 +284,7 @@ def _stop_process_tree(child, tracked, psutil):
         except psutil.Error:
             pass
     if os.name == "posix":
-        try:
-            os.killpg(child.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
+        _signal_process_group(child.pid, signal.SIGTERM, psutil)
     else:
         for process in live:
             try:
@@ -282,11 +297,15 @@ def _stop_process_tree(child, tracked, psutil):
     _, alive = psutil.wait_procs(descendants, timeout=0.25)
     # A worker can spawn helpers and exit between monitor polls. Kill the group
     # after the grace period even if those descendants were never sampled.
+    # Give the leader the same grace period and reap it if it exited. On macOS,
+    # signaling a group containing only a zombie can raise EPERM. Remaining
+    # descendants retain the group and still receive SIGKILL.
+    try:
+        child.wait(timeout=0.25)
+    except subprocess.TimeoutExpired:
+        pass
     if os.name == "posix":
-        try:
-            os.killpg(child.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        _signal_process_group(child.pid, signal.SIGKILL, psutil)
     for process in alive:
         try:
             process.kill()

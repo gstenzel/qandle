@@ -187,9 +187,31 @@ class StronglyEntangling(_WeightedBlock):
             if n > 1 and any(r % n == 0 for r in self.ranges):
                 raise ValueError("Entangling range must not be a multiple of the wire count.")
         self.weights = Weight((depth, n, 3), init=init, remapping=remapping)
+        self._entangler_config = (tuple(self.wires), tuple(self.ranges), self.depth)
+        self._entanglers = self._make_entanglers()
+
+    def _make_entanglers(self):
+        n = len(self.wires)
+        if n == 1:
+            return tuple(() for _ in range(self.depth))
+        return tuple(
+            tuple(
+                (wire, self.wires[(i + self.ranges[layer]) % n])
+                for i, wire in enumerate(self.wires)
+            )
+            for layer in range(self.depth)
+        )
+
+    def _current_entanglers(self):
+        config = (tuple(self.wires), tuple(self.ranges), self.depth)
+        if config != self._entangler_config:
+            self._entanglers = self._make_entanglers()
+            self._entangler_config = config
+        return self._entanglers
 
     def operations(self, inputs):
         weights = self.weights()
+        entanglers = self._current_entanglers()
         ops = []
         n = len(self.wires)
         for layer in range(self.depth):
@@ -197,8 +219,7 @@ class StronglyEntangling(_WeightedBlock):
                 angles = weights[layer, i]
                 ops.append(Rot(angles[0], angles[1], angles[2], wires=wire))
             if n > 1:
-                for i, wire in enumerate(self.wires):
-                    ops.append(CNOT(wires=(wire, self.wires[(i + self.ranges[layer]) % n])))
+                ops.extend(CNOT(wires=wires) for wires in entanglers[layer])
         return tuple(ops)
 
     def extra_repr(self):
@@ -225,17 +246,32 @@ class BasicEntangler(_WeightedBlock):
         if self.rotation not in ("X", "Y", "Z"):
             raise ValueError("rotation must be 'X', 'Y', or 'Z'.")
         self.weights = Weight((depth, len(self.wires)), init=init, remapping=remapping)
+        self._entangler_config = tuple(self.wires)
+        self._entanglers = self._make_entanglers()
+
+    def _make_entanglers(self):
+        n = len(self.wires)
+        if n == 1:
+            return ()
+        edges = range(n) if n > 2 else range(1)
+        return tuple((self.wires[i], self.wires[(i + 1) % n]) for i in edges)
+
+    def _current_entanglers(self):
+        if self._entangler_config != tuple(self.wires):
+            self._entanglers = self._make_entanglers()
+            self._entangler_config = tuple(self.wires)
+        return self._entanglers
 
     def operations(self, inputs):
         weights = self.weights()
+        entanglers = self._current_entanglers()
         gate = {"X": RX, "Y": RY, "Z": RZ}[self.rotation]
         ops = []
         n = len(self.wires)
         for layer in range(self.depth):
             ops.extend(gate(weights[layer, i], wires=w) for i, w in enumerate(self.wires))
             if n > 1:
-                edges = range(n) if n > 2 else range(1)
-                ops.extend(CNOT(wires=(self.wires[i], self.wires[(i + 1) % n])) for i in edges)
+                ops.extend(CNOT(wires=wires) for wires in entanglers)
         return tuple(ops)
 
 
@@ -292,6 +328,7 @@ class _FixedOperation(Block):
                 "Return that operation from a Block or @circuit function on each call."
             )
         self.wires, self.name = operation.wires, operation.name
+        self._builtin = operation._builtin
         matrix = operation.matrix
         self.register_buffer("real", matrix.real.detach().clone())
         self.register_buffer(
@@ -300,7 +337,11 @@ class _FixedOperation(Block):
         )
 
     def operations(self, inputs):
-        return (Operation(torch.complex(self.real, self.imag), self.wires, self.name),)
+        return (
+            Operation(
+                torch.complex(self.real, self.imag), self.wires, self.name, _builtin=self._builtin
+            ),
+        )
 
 
 class Circuit(Sequential):

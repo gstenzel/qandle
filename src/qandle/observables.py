@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from numbers import Real
 
 import torch
@@ -128,6 +129,48 @@ def _abs2(state):
     return state.real.square() + state.imag.square() if state.is_complex() else state.square()
 
 
+def _make_z_signs(n_qubits, device, dtype):
+    indices = torch.arange(2**n_qubits, device=device)
+    shifts = torch.arange(n_qubits - 1, -1, -1, device=device)
+    signs = 1 - 2 * ((indices[:, None] >> shifts) & 1)
+    return signs.to(dtype)
+
+
+@lru_cache(maxsize=32)
+def _cached_z_signs(n_qubits, device, dtype):
+    return _make_z_signs(n_qubits, device, dtype)
+
+
+def _all_z_values(state, n_qubits):
+    """Return scalar all-Z expectations with shared, parameter-free signs."""
+    if torch.compiler.is_compiling() or torch.is_inference_mode_enabled():
+        signs = _make_z_signs(n_qubits, state.device, state.real.dtype)
+    else:
+        signs = _cached_z_signs(n_qubits, state.device, state.real.dtype)
+    # Keep a separate probability graph per wire. Hoisting _abs2(state) changes
+    # float32 backward reduction order in some models.
+    return [(_abs2(state) * signs[:, wire]).sum(dim=-1) for wire in range(n_qubits)]
+
+
+def _all_z_expectation(state, n_qubits):
+    """Evaluate all local Z expectations with cached signs and per-wire graphs."""
+    if n_qubits == 1:
+        if state.requires_grad and torch.is_grad_enabled():
+            return torch.stack(_all_z_values(state, 1), dim=-1)
+        probabilities = _abs2(state)
+        return (probabilities[..., 0] - probabilities[..., 1]).unsqueeze(-1)
+    if state.requires_grad and torch.is_grad_enabled():
+        # Keep one probability graph per wire. Sharing a single probability
+        # node changes float32 backward reduction order in some models.
+        return torch.stack(_all_z_values(state, n_qubits), dim=-1)
+    if torch.compiler.is_compiling() or torch.is_inference_mode_enabled():
+        signs = _make_z_signs(n_qubits, state.device, state.real.dtype)
+    else:
+        signs = _cached_z_signs(n_qubits, state.device, state.real.dtype)
+    probabilities = _abs2(state)
+    return probabilities @ signs
+
+
 def _pauli_expectation(state, factors, n_qubits):
     """Evaluate a Pauli string by bit permutations, without a dense observable."""
     indices = torch.arange(2**n_qubits, device=state.device)
@@ -223,12 +266,36 @@ class Expectation(nn.Module):
 
     def forward(self, state: torch.Tensor, n_qubits: int) -> torch.Tensor:
         n_qubits = validate_state(state, n_qubits)
+        # Preserve the original scalar autograd graph whenever the state or a
+        # coefficient is differentiable; vectorization is for inference.
+        grad_enabled = torch.is_grad_enabled()
+        autograd_active = grad_enabled and state.requires_grad
+        if grad_enabled and not autograd_active:
+            autograd_active = any(
+                parameter.requires_grad for parameter in self.parameters()
+            ) or any(buffer.requires_grad for buffer in self.buffers())
         values = []
         for spec in self._specs:
             if isinstance(spec, _AllPaulis):
-                values.extend(
-                    _pauli_expectation(state, ((w, spec.axis),), n_qubits) for w in range(n_qubits)
-                )
+                if not autograd_active and spec.axis == "Z" and n_qubits <= 8:
+                    values.append(_all_z_expectation(state, n_qubits))
+                elif autograd_active and spec.axis == "Z" and n_qubits <= 8:
+                    values.extend(_all_z_values(state, n_qubits))
+                elif not autograd_active:
+                    values.append(
+                        torch.stack(
+                            [
+                                _pauli_expectation(state, ((w, spec.axis),), n_qubits)
+                                for w in range(n_qubits)
+                            ],
+                            dim=-1,
+                        )
+                    )
+                else:
+                    values.extend(
+                        _pauli_expectation(state, ((w, spec.axis),), n_qubits)
+                        for w in range(n_qubits)
+                    )
             else:
                 value = None
                 for factors, coefficient_spec in spec:
@@ -236,8 +303,8 @@ class Expectation(nn.Module):
                     coefficient = self._coefficient_value(coefficient_spec, term)
                     term = coefficient * term
                     value = term if value is None else value + term
-                values.append(value)
-        return torch.stack(values, dim=-1)
+                values.append(value if autograd_active else value.unsqueeze(-1))
+        return torch.stack(values, dim=-1) if autograd_active else torch.cat(values, dim=-1)
 
 
 class Probabilities(nn.Module):

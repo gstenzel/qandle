@@ -7,6 +7,7 @@ are ordinary PyTorch batch dimensions; gate and state batches broadcast together
 from __future__ import annotations
 
 from collections.abc import Iterable
+from functools import lru_cache
 from numbers import Integral
 
 import torch
@@ -86,11 +87,21 @@ def validate_state(state: torch.Tensor, n_qubits: int | None = None) -> int:
     return inferred
 
 
+@lru_cache(maxsize=128)
+def _cached_wire_layout(n_qubits, wires):
+    other_wires = tuple(w for w in range(n_qubits) if w not in wires)
+    order = other_wires + wires
+    inverse = tuple(order.index(w) for w in range(n_qubits))
+    return order, inverse
+
+
 def apply_matrix(
     state: torch.Tensor,
     matrix: torch.Tensor,
     wires: int | Iterable[int],
     n_qubits: int | None = None,
+    *,
+    _builtin: bool = False,
 ) -> torch.Tensor:
     """Apply a local matrix without constructing a register-sized matrix.
 
@@ -98,7 +109,10 @@ def apply_matrix(
     ``state.shape[:-1]`` follow ordinary broadcasting, including paired batches.
     The first entry in ``wires`` is the local matrix's most significant bit.
     The state selects execution precision; matrices are converted to its device
-    and corresponding complex dtype without detaching their gradients.
+    and corresponding complex dtype without detaching their gradients. The private
+    ``_builtin`` flag enables a narrower inference path only for built-in
+    one-wire gates; custom matrices and autograd-active execution use the
+    general permutation path.
     """
     n_qubits = validate_state(state, n_qubits)
     wires = validate_wires(wires, n_qubits)
@@ -109,22 +123,39 @@ def apply_matrix(
         raise ValueError(f"matrix for {len(wires)} wires must end in ({local_dim}, {local_dim})")
     complex_dtype(matrix.dtype)
     dtype = complex_dtype(state.dtype)
-    state = state.to(dtype=dtype)
-    matrix = matrix.to(device=state.device, dtype=dtype)
+    if state.dtype != dtype:
+        state = state.to(dtype=dtype)
+    if matrix.device != state.device or matrix.dtype != dtype:
+        matrix = matrix.to(device=state.device, dtype=dtype)
     try:
         batch_shape = torch.broadcast_shapes(state.shape[:-1], matrix.shape[:-2])
     except RuntimeError as exc:
         raise ValueError("state and gate batch dimensions must broadcast together") from exc
-    state = state.expand(*batch_shape, 2**n_qubits)
+    if state.shape[:-1] != batch_shape:
+        state = state.expand(*batch_shape, 2**n_qubits)
     batch_ndim = len(batch_shape)
-    other_wires = tuple(w for w in range(n_qubits) if w not in wires)
-    order = other_wires + wires
+    if _builtin and len(wires) == 1 and not torch.is_grad_enabled():
+        # Moving just the target axis is equivalent to permuting all wires,
+        # but avoids constructing and applying the full wire ordering twice.
+        wire = wires[0]
+        tensor = state.reshape(*batch_shape, *((2,) * n_qubits))
+        tensor = tensor.movedim(batch_ndim + wire, -1)
+        rows = tensor.reshape(*batch_shape, 2 ** (n_qubits - 1), 2)
+        rows = torch.matmul(rows, matrix.transpose(-1, -2))
+        tensor = rows.reshape(*batch_shape, *((2,) * n_qubits))
+        tensor = tensor.movedim(-1, batch_ndim + wire)
+        return tensor.reshape(*batch_shape, 2**n_qubits)
+    if torch.compiler.is_compiling():
+        other_wires = tuple(w for w in range(n_qubits) if w not in wires)
+        order = other_wires + wires
+        inverse = tuple(order.index(w) for w in range(n_qubits))
+    else:
+        order, inverse = _cached_wire_layout(n_qubits, wires)
     tensor = state.reshape(*batch_shape, *((2,) * n_qubits))
     tensor = tensor.permute(*range(batch_ndim), *(batch_ndim + w for w in order))
     rows = tensor.reshape(*batch_shape, 2 ** (n_qubits - len(wires)), local_dim)
     # Matrices act on column vectors; the final axis is represented as rows here.
     rows = torch.matmul(rows, matrix.transpose(-1, -2))
     tensor = rows.reshape(*batch_shape, *((2,) * n_qubits))
-    inverse = tuple(order.index(w) for w in range(n_qubits))
     tensor = tensor.permute(*range(batch_ndim), *(batch_ndim + w for w in inverse))
     return tensor.reshape(*batch_shape, 2**n_qubits)

@@ -11,10 +11,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from qandle_benchmarks.controller import DatabaseLock, run_attempt
+from qandle_benchmarks.controller import DatabaseLock, _stop_process_tree, run_attempt
 
 FAKE_WORKER = r"""
 import argparse
@@ -346,3 +347,23 @@ def test_killed_controller_cannot_leave_a_permanent_database_lock(tmp_path):
         if child.poll() is None:
             child.kill()
             child.wait(timeout=5)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups")
+def test_group_permission_error_is_not_hidden_for_live_members(monkeypatch):
+    child = SimpleNamespace(pid=1234, wait=lambda timeout: 0)
+    process = SimpleNamespace(info={"pid": 1235, "status": "running"})
+    fake_psutil = SimpleNamespace(
+        wait_procs=lambda processes, timeout: ([], []),
+        process_iter=lambda attrs: iter([process]),
+        STATUS_ZOMBIE="zombie",
+    )
+
+    def kill_group(pid, sig):
+        if sig == signal.SIGKILL:
+            raise PermissionError("signal denied")
+
+    monkeypatch.setattr(os, "killpg", kill_group)
+    monkeypatch.setattr(os, "getpgid", lambda pid: child.pid)
+    with pytest.raises(PermissionError, match="signal denied"):
+        _stop_process_tree(child, {}, fake_psutil)

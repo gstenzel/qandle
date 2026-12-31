@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import wraps
 
 import torch
 import torch.nn.functional as F
 
 from .functional import complex_dtype, validate_wires
+
+
+_CNOT_VALUES = (
+    (1, 0, 0, 0),
+    (0, 1, 0, 0),
+    (0, 0, 0, 1),
+    (0, 0, 1, 0),
+)
 
 
 @dataclass(frozen=True, eq=False)
@@ -19,9 +27,13 @@ class Operation:
     matrix: torch.Tensor
     wires: tuple[int, ...]
     name: str = "Unitary"
+    _builtin: bool = field(default=False, repr=False, compare=False)
+    _gate_kind: str | None = field(default=None, repr=False, compare=False)
+    _fixed_matrix: torch.Tensor | None = field(default=None, repr=False, compare=False)
+    _wires_validated: bool = field(default=False, repr=False, compare=False)
 
     def __post_init__(self):
-        wires = validate_wires(self.wires)
+        wires = self.wires if self._wires_validated else validate_wires(self.wires)
         object.__setattr__(self, "wires", wires)
         if not isinstance(self.matrix, torch.Tensor) or self.matrix.ndim < 2:
             raise ValueError("an operation matrix must be a tensor with at least two dimensions")
@@ -29,6 +41,11 @@ class Operation:
         if self.matrix.shape[-2:] != (dim, dim):
             raise ValueError(f"operation on {len(wires)} wires requires a ({dim}, {dim}) matrix")
         complex_dtype(self.matrix.dtype)
+        if self._gate_kind == "CNOT":
+            # CNOT metadata is initialized lazily during execution. Clear any
+            # caller-supplied value so private constructor fields cannot forge
+            # a fixed gate, and avoid inference/version APIs during tracing.
+            object.__setattr__(self, "_fixed_matrix", None)
 
 
 def _angle(theta: float | torch.Tensor) -> torch.Tensor:
@@ -53,26 +70,43 @@ def _matrix(a, b, c, d):
 def RX(theta, wires) -> Operation:
     """X rotation by a physical angle in radians (no weight remapping)."""
     theta = _angle(theta)
+    wires = validate_wires(wires, num_wires=1)
     c, s = torch.cos(theta / 2), torch.sin(theta / 2)
     return Operation(
-        _matrix(c + 0j, -1j * s, -1j * s, c + 0j), validate_wires(wires, num_wires=1), "RX"
+        _matrix(c + 0j, -1j * s, -1j * s, c + 0j),
+        wires,
+        "RX",
+        _builtin=True,
+        _wires_validated=True,
     )
 
 
 def RY(theta, wires) -> Operation:
     """Y rotation by a physical angle in radians (no weight remapping)."""
     theta = _angle(theta)
+    wires = validate_wires(wires, num_wires=1)
     c, s = torch.cos(theta / 2), torch.sin(theta / 2)
-    return Operation(_matrix(c, -s, s, c), validate_wires(wires, num_wires=1), "RY")
+    return Operation(
+        _matrix(c, -s, s, c),
+        wires,
+        "RY",
+        _builtin=True,
+        _wires_validated=True,
+    )
 
 
 def RZ(theta, wires) -> Operation:
     """Z rotation by a physical angle in radians (no weight remapping)."""
     theta = _angle(theta)
+    wires = validate_wires(wires, num_wires=1)
     phase = torch.exp(-0.5j * theta)
     zero = torch.zeros_like(phase)
     return Operation(
-        _matrix(phase, zero, zero, phase.conj()), validate_wires(wires, num_wires=1), "RZ"
+        _matrix(phase, zero, zero, phase.conj()),
+        wires,
+        "RZ",
+        _builtin=True,
+        _wires_validated=True,
     )
 
 
@@ -92,18 +126,43 @@ def Rot(phi, theta, omega, wires) -> Operation:
     dtype = complex_dtype(
         torch.promote_types(phi.dtype, torch.promote_types(theta.dtype, omega.dtype))
     )
-    matrix = (
-        RZ(omega, wires).matrix.to(dtype)
-        @ RY(theta, wires).matrix.to(dtype)
-        @ RZ(phi, wires).matrix.to(dtype)
+    if torch.is_grad_enabled():
+        # Build the same three matrices inline, avoiding repeated angle and
+        # operation validation while retaining the product's autograd graph.
+        phase_omega = torch.exp(-0.5j * omega)
+        zero_omega = torch.zeros_like(phase_omega)
+        omega_matrix = _matrix(phase_omega, zero_omega, zero_omega, phase_omega.conj()).to(dtype)
+        cosine = torch.cos(theta / 2)
+        sine = torch.sin(theta / 2)
+        theta_matrix = _matrix(cosine, -sine, sine, cosine).to(dtype)
+        phase_phi = torch.exp(-0.5j * phi)
+        zero_phi = torch.zeros_like(phase_phi)
+        phi_matrix = _matrix(phase_phi, zero_phi, zero_phi, phase_phi.conj()).to(dtype)
+        matrix = omega_matrix @ theta_matrix @ phi_matrix
+        return Operation(matrix, wires, "Rot", _builtin=True, _wires_validated=True)
+    # Form RZ(omega) @ RY(theta) @ RZ(phi) directly for inference. Keep each
+    # angle's original precision until its phase is promoted to the matrix dtype.
+    phase_phi = torch.exp(-0.5j * phi).to(dtype)
+    phase_omega = torch.exp(-0.5j * omega).to(dtype)
+    cosine = torch.cos(theta / 2)
+    sine = torch.sin(theta / 2)
+    matrix = _matrix(
+        phase_omega * cosine * phase_phi,
+        -phase_omega * sine * phase_phi.conj(),
+        phase_omega.conj() * sine * phase_phi,
+        phase_omega.conj() * cosine * phase_phi.conj(),
     )
-    return Operation(matrix, wires, "Rot")
+    return Operation(matrix, wires, "Rot", _builtin=True, _wires_validated=True)
 
 
-def _constant(matrix, wires, name: str, num_wires: int) -> Operation:
+def _constant(matrix, wires, name: str, num_wires: int, *, gate_kind=None) -> Operation:
     dtype = complex_dtype(torch.get_default_dtype()) if name == "Y" else torch.get_default_dtype()
     return Operation(
-        torch.tensor(matrix, dtype=dtype), validate_wires(wires, num_wires=num_wires), name
+        torch.tensor(matrix, dtype=dtype),
+        validate_wires(wires, num_wires=num_wires),
+        name,
+        _builtin=True,
+        _gate_kind=gate_kind,
     )
 
 
@@ -111,7 +170,7 @@ def H(wires) -> Operation:
     # Keep irrational constants in double precision until execution chooses the
     # state's dtype. Constructing in float32 would lose precision before .double().
     matrix = torch.tensor([[1, 1], [1, -1]], dtype=torch.float64) / (2**0.5)
-    return Operation(matrix, validate_wires(wires, num_wires=1), "H")
+    return Operation(matrix, validate_wires(wires, num_wires=1), "H", _builtin=True)
 
 
 def X(wires) -> Operation:
@@ -128,7 +187,13 @@ def Z(wires) -> Operation:
 
 def CNOT(wires) -> Operation:
     """Controlled X; ``wires=(control, target)``."""
-    return _constant([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]], wires, "CNOT", 2)
+    return _constant(
+        _CNOT_VALUES,
+        wires,
+        "CNOT",
+        2,
+        gate_kind="CNOT",
+    )
 
 
 def Toffoli(wires) -> Operation:

@@ -74,9 +74,24 @@ class Weight(nn.Module):
             raise ValueError("remapping must be 'tanh', None, 'identity', or a callable.")
 
     def forward(self) -> Tensor:
-        angles = self.remapping(self.raw)
-        if not isinstance(angles, Tensor) or angles.shape != self.raw.shape:
-            raise ValueError("Weight remapping must return a tensor with the raw weight shape.")
+        # Built-in maps have already guaranteed the output contract. Avoid a
+        # Python callable dispatch and validation on every model forward, but
+        # retain the general path for custom or reassigned callables.
+        if self.remapping is tanh:
+            angles = torch.pi * torch.tanh(self.raw)
+            if self.raw.dtype in (torch.float32, torch.float64):
+                # Built-in maps preserve shape, dtype, and device for the
+                # supported dtypes, so retain the cheap original fast path.
+                return angles
+        elif self.remapping is identity:
+            if self.raw.dtype in (torch.float32, torch.float64):
+                return self.raw
+            angles = self.raw
+        else:
+            angles = self.remapping(self.raw)
+            if not isinstance(angles, Tensor) or angles.shape != self.raw.shape:
+                raise ValueError("Weight remapping must return a tensor with the raw weight shape.")
+        # Unsupported built-in dtypes and custom maps retain general validation.
         if angles.dtype not in (torch.float32, torch.float64) or angles.device != self.raw.device:
             raise ValueError("Weight remapping must return real angles on the raw weight device.")
         return angles
