@@ -11,7 +11,6 @@ import torch.nn.functional as F
 
 from .functional import complex_dtype, validate_wires
 
-
 _CNOT_VALUES = (
     (1, 0, 0, 0),
     (0, 1, 0, 0),

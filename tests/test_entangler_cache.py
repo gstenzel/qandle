@@ -1,8 +1,9 @@
 """Regression tests for cached fixed entangler metadata."""
 
-import qandle as q
 import pytest
 import torch
+
+import qandle as q
 
 
 def test_strongly_entangling_cache_tracks_wire_and_range_changes():

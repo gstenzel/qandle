@@ -1,12 +1,11 @@
 """Checks for trustworthy local state-vector benchmark comparisons."""
 
-from copy import deepcopy
 import importlib.util
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
-
 
 path = Path(__file__).resolve().parents[1] / "benchmarks" / "pytorch_statevector.py"
 spec = importlib.util.spec_from_file_location("pytorch_statevector_benchmark", path)

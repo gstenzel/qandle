@@ -13,7 +13,7 @@ import torch
 from torch import Tensor
 
 from .functional import apply_matrix
-from .operations import Operation, _CNOT_VALUES
+from .operations import _CNOT_VALUES, Operation
 
 # A cached int64 permutation grows exponentially with the register. Keep the
 # entire 32-entry cache below 64 KiB and use the generic local-matrix path for
