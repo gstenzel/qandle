@@ -298,9 +298,22 @@ def _pennylane_adapter(config, torch, raw, device, dtype):
         raise _SkippedCase(f"PennyLane device {backend} is unavailable: {error}") from error
 
     weights = torch.nn.Parameter(raw.to(device=device, dtype=dtype))
+    # default.qubit always starts from a CPU |0> state and never moves it, so CUDA
+    # parameters raise a device mismatch. An explicit CUDA |0> StatePrep puts the
+    # whole simulation on the GPU. Lightning handles its own device placement.
+    gpu_state_prep = device.type == "cuda" and backend == "default.qubit"
+    if gpu_state_prep:
+        zero_state = torch.zeros(
+            2 ** config["n_qubits"],
+            dtype=torch.complex128 if dtype == torch.float64 else torch.complex64,
+            device=device,
+        )
+        zero_state[0] = 1
 
     @qml.qnode(simulator, interface="torch", diff_method=config["diff_method"])
     def circuit(inputs, raw_weights):
+        if gpu_state_prep:
+            qml.StatePrep(zero_state, wires=range(config["n_qubits"]))
         angles = (
             torch.pi * torch.tanh(raw_weights) if config["remapping"] == "tanh" else raw_weights
         )
@@ -322,7 +335,9 @@ def _pennylane_adapter(config, torch, raw, device, dtype):
     # prevents a float32 parameter request from being mistaken for equal simulator
     # precision. No hidden state-preparation operation is added to alter it.
     simulation_dtype = (
-        "complex128" if backend == "default.qubit" or dtype == torch.float64 else "complex64"
+        "complex128"
+        if (backend == "default.qubit" and not gpu_state_prep) or dtype == torch.float64
+        else "complex64"
     )
     metadata = {
         "framework_version": qml.__version__,
@@ -337,9 +352,14 @@ def _pennylane_adapter(config, torch, raw, device, dtype):
         "differentiation": config["diff_method"],
         "batch_method": config["batch_method"],
         "simulation_dtype": simulation_dtype,
-        "simulation_dtype_source": "default.qubit complex128 zero initialization"
-        if backend == "default.qubit"
-        else "explicit Lightning c_dtype",
+        "simulation_dtype_source": (
+            "explicit CUDA StatePrep |0> in the parameter precision (extra first op)"
+            if gpu_state_prep
+            else "default.qubit complex128 zero initialization"
+            if backend == "default.qubit"
+            else "explicit Lightning c_dtype"
+        ),
+        "gpu_state_prep": gpu_state_prep,
     }
     return forward, [weights], gradients, metadata
 
