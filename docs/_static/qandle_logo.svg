@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="QANDLE">
+  <title>QANDLE: candle as ket</title>
+  <rect x="47" y="90" width="24" height="92" rx="5" fill="#5B6CF0"/>
+  <path d="M106 98L146 136L106 174" fill="none" stroke="#5B6CF0" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(59 82) scale(1.05)">
+    <path fill="#F4511E" d="M0 0C-16 0-24-11-24-23C-24-40-6-46-2-66C12-54 24-40 24-23C24-11 16 0 0 0Z"/>
+    <path fill="#FFC233" d="M0-3C-8-3-12-9-12-15C-12-24-3-28-1-38C6-31 12-24 12-15C12-9 8-3 0-3Z"/>
+  </g>
+</svg>
