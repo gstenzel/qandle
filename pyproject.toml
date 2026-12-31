@@ -1,7 +1,7 @@
 [project]
 name = "qandle"
-version = "0.1.12"
-description = "QANDLE is a fast and simple quantum state-vector simulator for hybrid machine learning using the PyTorch library."
+version = "0.2.0"
+description = "Composable, differentiable quantum layers for PyTorch."
 authors = [
     { name = "Gerhard Stenzel", email = "gerhard.stenzel@ifi.lmu.de" }
 ]
@@ -12,52 +12,60 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
     "Development Status :: 4 - Beta",
-    "Environment :: GPU :: NVIDIA CUDA",
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
-    "Programming Language :: Python",
 ]
-dependencies = [
-    "torch>=2",
-    "qW-Map>=0.1",
-    "networkx>=3",
-    "einops>=0.8",
-    "openqasm3[parser]>=1"
-]
+dependencies = ["torch>=2.2"]
 
 [project.urls]
 documentation = "https://gstenzel.github.io/qandle/"
 repository = "https://github.com/gstenzel/qandle/"
 
+[project.scripts]
+qandle-benchmark = "qandle_benchmarks.cli:main"
 
 [project.optional-dependencies]
+benchmark = [
+    "pennylane>=0.43,<0.46",
+    "psutil>=5.9",
+]
+test = [
+    "pennylane>=0.43,<0.46",
+    "pytest>=8",
+    "pytest-cov>=5",
+    "psutil>=5.9",
+]
+docs = [
+    "sphinx>=7.4",
+    "myst-parser>=3",
+    "sphinx-rtd-theme>=2",
+]
 dev = [
-    "PennyLane >=0.33",
-    "pytest >=7.4",
-    "pytest-cov >=5.0.0",
-    "snakeviz >=2.2",
-    "sphinx >=7.4.7",
-    "myst-nb >=1.1.1",
-    "sphinx-rtd-theme >=2.0.0",
-    "ruff >=0.5.5"
+    "pennylane>=0.43,<0.46",
+    "pytest>=8",
+    "pytest-cov>=5",
+    "psutil>=5.9",
+    "sphinx>=7.4",
+    "myst-parser>=3",
+    "sphinx-rtd-theme>=2",
+    "ruff>=0.9",
+    "build>=1.2",
 ]
 
-[tool.pytest.ini_options]
-testpaths = ["src/qandle/",]
+[tool.setuptools.packages.find]
+where = ["src"]
 
-[tool.poe.tasks]
-test = "pytest --cov=qandle --cov-report=html -W error -W ignore::PendingDeprecationWarning:semantic_version.base -W ignore::DeprecationWarning -W ignore::pytest_cov.plugin.CovDisabledWarning"
-_createautodoc = "sphinx-apidoc --separate -a -o ./docs/source ./src/qandle ./src/qandle/test"
-_sphinxbuild = "sphinx-build -M html ./docs/ ./docs/build"
-doc = ["_createautodoc", "_sphinxbuild"]
-format = "ruff check --output-format=github"
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
 
 [tool.ruff]
 line-length = 100
+target-version = "py312"
 
 [tool.ruff.format]
 line-ending = "auto"
 
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
