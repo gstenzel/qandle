@@ -1,6 +1,6 @@
-# Migrating from QANDLE 0.1
+# Migrating from 0.x to 1.0
 
-Version 0.2 deliberately changes the public API. The old implementation coupled circuit
+Version 1.0 deliberately changes the public API. The old implementation coupled circuit
 construction, parameter creation, global-matrix execution, and measurement. The replacement
 separates these responsibilities so that convenience layers and custom operations can use
 the same semantics.
@@ -10,7 +10,7 @@ global `config`, and QASM export are not provided. Earlier code and tutorial not
 remain available in Git history. Rewrite models using the interfaces below and compare
 predictions before resuming an existing experiment.
 
-| Previous concept | 0.2 replacement |
+| Previous concept | 1.0 replacement |
 |---|---|
 | `Circuit(layers=[...])` containing embedding, gates, and measurement | `QNN(embedding=..., ansatz=..., measurement=...)` or `QNN(circuit=..., measurement=...)` |
 | Parameterless `RX(qubit=...)` creates a trainable gate | A block owns `Weight`; call `RX(weight(), wires=...)` with a physical angle |
@@ -47,7 +47,7 @@ conventions carry over.
 
 ## Scope
 
-The first rewrite focuses on differentiable QML models, exact state-vector evolution,
+Version 1.0 focuses on differentiable QML models, exact state-vector evolution,
 local gate application, and ordinary PyTorch compilation. An adjoint differentiation
 implementation, accelerator-specific execution controls, hardware shot sampling, and
 approximate state representations require separate validated work. Their future addition

@@ -1,6 +1,6 @@
 # Contributing to QANDLE
 
-QANDLE 0.2 is a PyTorch-first QML API rewrite. Keep its three entry points consistent:
+QANDLE is a PyTorch-first library for quantum machine learning. Keep its three entry points consistent:
 complete classical-to-classical layers, composition of quantum blocks, and custom
 operations. The native execution semantics are shared by all three.
 
@@ -71,4 +71,5 @@ remain available in Git history, since they describe a different architecture.
 The CI workflow tests supported Python versions, runs examples, builds documentation, and
 builds distributions. The release workflow checks that the tag matches `pyproject.toml`,
 builds distributions, transfers them to the publish job, and publishes only for explicit
-version tags. Update the version and lockfile together when preparing a release.
+version tags. When preparing a release, update the version in
+`pyproject.toml`, `src/qandle/__init__.py`, and `uv.lock` together, and add a changelog entry.

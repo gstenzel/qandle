@@ -9,7 +9,9 @@ angle = pi * tanh(r)
 
 The optimizer updates `r`; autograd differentiates through the mapping as well as the
 quantum evolution. Large absolute raw weights approach the ends of the interval and have
-smaller mapping derivatives. This is a modeling choice, not a guarantee of better
+smaller mapping derivatives. The mapping follows
+[Kölle et al. (2022)](https://arxiv.org/abs/2212.14807), who compare it with other functions for
+variational classifiers. This is a modeling choice, not a guarantee of better
 optimization on every task.
 
 ## Built-in ansätze

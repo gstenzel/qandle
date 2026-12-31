@@ -1,9 +1,9 @@
 # Add a quantum layer
 
-Install this checkout with Python 3.12 or later:
+Install Qandle with Python 3.12 or later:
 
 ```bash
-python -m pip install -e .
+pip install qandle
 ```
 
 A complete quantum layer is an ordinary PyTorch module:

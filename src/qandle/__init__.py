@@ -38,7 +38,7 @@ from .operations import (
 from .program import Program
 from .remapping import Weight
 
-__version__ = "0.2.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "CCX",

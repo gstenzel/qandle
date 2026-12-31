@@ -1,4 +1,4 @@
-"""Sphinx configuration for the QANDLE 0.2 API guides."""
+"""Sphinx configuration for the Qandle guides."""
 
 from importlib.metadata import version as distribution_version
 
