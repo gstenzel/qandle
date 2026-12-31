@@ -1,23 +1,15 @@
-# QANDLE
+# Qandle
 
-**QANDLE** provides composable, differentiable quantum layers for PyTorch. Start with a
-complete layer, assemble an embedding and ansatz, or define custom gates without changing
-the training loop.
-
-This branch introduces the **breaking 0.2 API**. The previous circuit builder, global
-configuration, and splitter API have been replaced. See the [migration guide](docs/migration.md).
-
-## Installation
-
-Python 3.12 or later and PyTorch 2.2 or later are required. Install this checkout with:
+Qandle lets you put quantum circuits inside PyTorch models. A circuit is an ordinary
+`nn.Module`: it takes a batch of features, returns a batch of measurements, and trains
+together with the classical layers around it. Version 1.0 has a new simulation core and is faster
+than ever.
 
 ```bash
-python -m pip install -e .
+pip install qandle
 ```
 
-PennyLane is used for independent numerical tests and is not a runtime dependency.
-
-## 1. Add a quantum layer to a classical model
+You need Python 3.12 or later. PyTorch is the only dependency.
 
 ```python
 import torch
@@ -30,17 +22,21 @@ model = nn.Sequential(
     nn.Linear(4, 2),
 )
 
-inputs = torch.randn(16, 32)
-output = model(inputs)  # (16, 2)
+output = model(torch.randn(16, 32))  # (16, 2)
 output.square().mean().backward()
 ```
 
-`StronglyEntanglingLayer` includes Y-angle embedding, a trainable strongly entangling
-ansatz, and one Z expectation per qubit. Its input and output both have shape
-`(..., n_qubits)`. The preceding classical layer chooses the input features; QANDLE does
-not add a hidden classical projection.
+`StronglyEntanglingLayer` encodes one feature per qubit as a rotation angle, applies a
+trainable entangling circuit, and returns one Pauli-Z expectation value per qubit. If that is all
+you need, you can stop reading here and treat it like any other layer.
 
-## 2. Compose a QML model
+The full documentation is at [gstenzel.github.io/qandle](https://gstenzel.github.io/qandle/).
+
+## Building your own model
+
+When you want to choose the parts yourself, a `QNN` combines an embedding, an ansatz, and a
+measurement. Observables can be multiplied and added, so you can measure correlations between
+qubits as well as single ones:
 
 ```python
 model = q.QNN(
@@ -52,8 +48,8 @@ model = q.QNN(
 output = model(torch.randn(16, 3))  # (16, 2)
 ```
 
-Use `q.Sequential(*blocks)` to combine quantum blocks. For repeated encoding, use the
-same three-part semantics through a single circuit block:
+Blocks can also be chained with `q.Sequential` or repeated. Data reuploading, where the input is
+encoded again before each round of trainable gates, looks like this:
 
 ```python
 model = q.QNN(
@@ -66,11 +62,14 @@ model = q.QNN(
 )
 ```
 
-Reuploading initializes the quantum state once, then applies each embedding and ansatz to
-the evolving state. Repeats have independent weights by default, initialized to the supplied
-block's values. Set `share_weights=True` to reuse the same weights across all repeats.
+Each repeat gets its own weights unless you pass `share_weights=True`. The
+[composition guide](https://gstenzel.github.io/qandle/composition.html) covers the other blocks
+and measurements.
 
-## 3. Define a custom circuit
+## Writing a circuit gate by gate
+
+For anything the building blocks don't cover, write a function that returns gates. The decorator
+creates the trainable weights and turns the function into a block:
 
 ```python
 @q.circuit(n_qubits=2, weights_shape=(2,))
@@ -87,101 +86,83 @@ def custom(inputs, weights):
 model = q.QNN(circuit=custom, measurement=q.Expectation([q.PauliX(0), q.PauliZ(1)]))
 ```
 
-The decorator owns trainable raw weights and passes their remapped values to the function.
-Circuit functions return operations explicitly. Use `q.Block` for stateful Python modules,
-`q.operation(num_wires=...)` for differentiable local matrix gates, or
-`q.decomposition(num_wires=...)` for gates expressed in terms of other operations.
-The [custom-operation guide](docs/custom-operations.md) shows all three.
+You can define new gates too, either from a matrix or from existing gates, and they stay
+differentiable. The
+[guide to custom operations](https://gstenzel.github.io/qandle/custom-operations.html) shows how.
 
-## Weight remapping is part of the model
+## Weights and angles
 
-Quantum weights use `pi * tanh(raw)` by default. Optimizers update unconstrained raw
-parameters; the differentiable map produces physical rotation angles. It is applied once,
-at the weight-owning boundary. Input features and explicit primitive-gate angles are
-already physical values and are never implicitly remapped.
+Rotation angles are periodic, while optimizers work with unbounded numbers. By default, Qandle
+therefore trains a raw weight and uses `pi * tanh(raw)` as the angle. This idea comes from
+[Kölle et al., "Improving Convergence for Quantum Variational Classifiers using Weight
+Re-Mapping"](https://arxiv.org/abs/2212.14807). You can inspect both values, choose another
+function, or turn the mapping off:
 
 ```python
 ansatz = q.StronglyEntangling(n_qubits=3, depth=2)
-raw = ansatz.raw_weights  # registered nn.Parameter
-angles = ansatz.effective_weights  # differentiable pi * tanh(raw)
+ansatz.raw_weights        # what the optimizer updates
+ansatz.effective_weights  # the angles the gates receive
 
-unmapped = q.StronglyEntangling(n_qubits=3, depth=2, remapping=None)
-custom_map = q.StronglyEntangling(n_qubits=3, depth=2, remapping=torch.sin)
+q.StronglyEntangling(n_qubits=3, depth=2, remapping=torch.sin)
+q.StronglyEntangling(n_qubits=3, depth=2, remapping=None)
 ```
 
-Custom blocks use `q.Weight(shape, remapping=...)` to get the same behavior;
-`q.Weight(())` owns a single scalar weight. See
-[weight remapping and training](docs/weights-and-training.md) for parameter ownership,
-sharing, initialization, device movement, and serialization.
+Only trainable weights are mapped. Input features and angles you pass to a gate yourself are used
+as they are. More on this, including checkpoints and precision, is in
+[weights and training](https://gstenzel.github.io/qandle/weights-and-training.html).
 
-## Shapes, execution, and compilation
+## What to expect from the simulation
 
-- Inputs follow `(..., features)`, and every leading batch dimension is preserved.
-- Expectations return `(..., observables)`, including a trailing dimension of one.
-- `q.Probabilities(wires=...)` returns marginal probabilities in the requested wire order;
-  `q.State()` returns the complex state vector.
-- Wire zero is the most significant computational-basis bit, matching PennyLane.
-- `.parameters()`, `.to(...)`, `.double()`, and `state_dict()` use normal PyTorch behavior.
-- Gradients propagate through classical inputs and quantum raw parameters.
-- Float16/bfloat16 features from classical autocast are promoted to float32 at the QNN
-  boundary. Quantum evolution uses complex64 or complex128; `.half()` quantum models
-  are not supported.
-- Gate execution acts on local state axes, without constructing full-register gate matrices.
+Qandle simulates the exact state vector and computes gradients with PyTorch autograd. Gates are
+applied directly to the qubits they act on, so no matrix for the whole register is ever built.
+The state itself still doubles in size with every qubit. Hardware backends and sampling with a
+finite number of shots are not included.
 
-Owned quantum parameters and input precision determine execution precision; fixed gate
-constants and integer metadata do not change it. Use `.double()` for a float64 model.
+All leading dimensions of the input are treated as batch dimensions and preserved. Wire 0 is the
+most significant bit, as in PennyLane. Moving a model with `.to(device)`, switching to
+`.double()`, saving a `state_dict()`, and `torch.compile` work as usual.
 
-Use ordinary `torch.compile(model)` when suitable for your workload. QANDLE exposes no
-backend-specific options. Compilation cost, supported PyTorch operations, and acceleration
-depend on the installed PyTorch version and hardware; this release does not claim a
-particular speedup. Execution uses an exact state vector and PyTorch autograd. Shot-based
-hardware execution, approximate simulation, and an adjoint differentiation backend are
-outside this API release.
+## Performance
 
-## Development and numerical checks
+Qandle 1.0 is several times faster than 0.1. It also beat PennyLane's `default.qubit` in all 40
+configurations we ran on an RTX 3090:
+
+| Qandle 1.0 | Median speedup | Range |
+|---|---|---|
+| with `torch.compile` | 1.8× | 1.4× to 2.4× |
+| without compilation | 1.5× | 1.2× to 2.4× |
+
+The configurations cover 4 to 14 qubits, batch sizes 1 and 32, and one or four entangling layers,
+each with and without the backward pass. Both libraries ran at single precision with PyTorch 2.15,
+against PennyLane 0.45.1. Compilation time is not included.
+
+You can measure your own circuits and hardware with the included `qandle-benchmark` command. The
+[benchmarking guide](https://gstenzel.github.io/qandle/benchmarking.html) explains how.
+
+## Coming from 0.x
+
+Version 1.0 has a new API and a new simulation core. Models written for 0.x need to be ported, and
+the [migration guide](https://gstenzel.github.io/qandle/migration.html) lists what replaces what.
+
+## Contributing
+
+The tests check outputs and gradients against PennyLane on small circuits. To run them from a
+checkout:
 
 ```bash
-python -m pip install -e '.[dev]'
+pip install -e '.[dev]'
 pytest
-python examples/user_models.py
-ruff check src tests examples docs/conf.py
-ruff format --check src tests examples docs/conf.py
-sphinx-build -W -b html docs docs/_build/html
-python -m build
 ```
 
-The tests compare outputs and gradients against PennyLane on small circuits with at most
-four qubits, including the three user workflows, reuploading, remapping, and custom gates.
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the architecture and verification workflow.
+[CONTRIBUTING.md](https://github.com/gstenzel/qandle/blob/main/CONTRIBUTING.md) explains the
+architecture and the remaining checks. Bug reports and questions are welcome in the
+[issues](https://github.com/gstenzel/qandle/issues).
 
-## Benchmarking
+## Citation
 
-Run Qandle and PennyLane independently across circuit sizes, batches, depths,
-devices, precision, reuploading, and eager/compiled execution:
-
-```bash
-python -m pip install -e '.[benchmark]'
-qandle-benchmark run \
-  --database benchmark-results/comparison.sqlite \
-  --qubits 4 8 12 --batch-sizes 1 32 --depths 1 4 \
-  --devices cpu cuda:0 --dtypes float64 \
-  --modes forward forward_backward --qandle-execution eager compiled
-```
-
-Every case runs in a fresh process with a timeout and host-memory budget. OOMs,
-crashes, and unsupported devices are recorded without discarding earlier results.
-SQLite stores raw samples, metadata, and retry history transactionally; interrupted
-runs can resume, and results export to CSV or JSONL. Add `--dry-run` to inspect a
-grid first. See the [benchmarking guide](docs/benchmarking.md) for memory limits,
-independent Python environments, precision differences, and result analysis.
-
-## Documentation and citation
-
-The API guides live in [docs](docs/index.md). The published project documentation is at
-[https://gstenzel.github.io/qandle/](https://gstenzel.github.io/qandle/).
-
-The original simulator paper is available on [arXiv](https://arxiv.org/abs/2404.09213).
-Its implementation and performance results describe the earlier architecture.
+If you use Qandle in your research, please cite the
+[original paper](https://arxiv.org/abs/2404.09213). Its implementation and benchmarks refer to the
+0.x design.
 
 ```bibtex
 @misc{qandle2024,
@@ -194,6 +175,5 @@ Its implementation and performance results describe the earlier architecture.
 }
 ```
 
-## License
-
-[MIT](LICENSE).
+Qandle is released under the
+[MIT license](https://github.com/gstenzel/qandle/blob/main/LICENSE).
