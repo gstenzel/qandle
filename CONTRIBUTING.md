@@ -47,7 +47,7 @@ ruff check src tests examples docs/conf.py
 ruff format --check src tests examples docs/conf.py
 pytest --cov=qandle --cov-report=term-missing
 python examples/user_models.py
-sphinx-build -W --keep-going -b html docs docs/_build/html
+sphinx-build -W --keep-going -b html docs docs/_build/html  # needs Python 3.13
 python -m build
 ```
 

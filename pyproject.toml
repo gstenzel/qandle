@@ -36,18 +36,18 @@ test = [
     "psutil>=5.9",
 ]
 docs = [
-    "sphinx>=7.4",
-    "myst-parser>=3",
-    "sphinx-rtd-theme>=2",
+    "sphinx>=7.4; python_version >= '3.13'",
+    "myst-parser>=3; python_version >= '3.13'",
+    "sphinx-rtd-theme>=2; python_version >= '3.13'",
 ]
 dev = [
     "pennylane>=0.43,<0.46",
     "pytest>=8",
     "pytest-cov>=5",
     "psutil>=5.9",
-    "sphinx>=7.4",
-    "myst-parser>=3",
-    "sphinx-rtd-theme>=2",
+    "sphinx>=7.4; python_version >= '3.13'",
+    "myst-parser>=3; python_version >= '3.13'",
+    "sphinx-rtd-theme>=2; python_version >= '3.13'",
     "ruff>=0.9",
     "build>=1.2",
 ]
